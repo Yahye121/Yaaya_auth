@@ -1,4 +1,4 @@
-// server.js - Yaaya Auth Server (Render + Upstash Redis + Dark Green UI)
+// server.js - Yaaya Auth Server (Render + Upstash Redis + Blue/White UI)
 const http = require('http');
 const crypto = require('crypto');
 const url = require('url');
@@ -102,7 +102,6 @@ async function handleConnect(req, res, query) {
     return sendJson(res, 200, { status: false, reason: 'expired key' });
   }
 
-  // Backward compat: hwid string -> hwids array
   if (!Array.isArray(rec.hwids)) {
     rec.hwids = rec.hwid ? [rec.hwid] : [];
   }
@@ -128,36 +127,36 @@ async function handleConnect(req, res, query) {
   });
 }
 
-// ================= /admin UI =================
+// ================= /admin UI (Blue & White) =================
 const BASE_CSS = `
-:root{--bg:#080b0e;--card:#10171c;--border:#1f2d34;--green:#7ef542;--muted:#6b7c85;--white:#eaf3f6;--red:#ff5c5c;}
+:root{--bg:#070b12;--card:#0e1622;--border:#1e2d42;--blue:#3b9eff;--blue2:#60b6ff;--muted:#7b8ea3;--white:#eef5fc;--red:#ff5c5c;}
 *{box-sizing:border-box}
-body{margin:0;background:radial-gradient(circle at top,#0f1a15 0%,#070a0c 60%);color:var(--white);font-family:system-ui,-apple-system,sans-serif;padding:18px}
-.card{max-width:520px;margin:0 auto;background:linear-gradient(180deg,#0f171b,#0b1114);border:1px solid var(--border);border-radius:18px;padding:24px;box-shadow:0 0 40px rgba(126,245,66,.05)}
+body{margin:0;background:radial-gradient(circle at top,#0e1a2b 0%,#06090f 60%);color:var(--white);font-family:system-ui,-apple-system,sans-serif;padding:18px}
+.card{max-width:520px;margin:0 auto;background:linear-gradient(180deg,#101b2a,#0b121c);border:1px solid var(--border);border-radius:18px;padding:24px;box-shadow:0 0 40px rgba(59,158,255,.08)}
 .card.wide{max-width:900px}
 h1{margin:0 0 6px;font-size:22px;color:var(--white)}
 .sub{color:var(--muted);font-size:13px;margin-bottom:20px}
 label{display:block;font-size:11px;letter-spacing:1.5px;color:var(--muted);margin:16px 0 8px;text-transform:uppercase}
-input,select{width:100%;padding:14px;background:#0a1013;border:1px solid var(--border);border-radius:10px;color:var(--white);font-size:15px;outline:none}
-input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 2px rgba(126,245,66,.15)}
-.btn{width:100%;padding:14px;margin-top:22px;background:var(--green);color:#071007;font-weight:700;border:0;border-radius:10px;font-size:15px;cursor:pointer;letter-spacing:.5px}
+input,select{width:100%;padding:14px;background:#0a121d;border:1px solid var(--border);border-radius:10px;color:var(--white);font-size:15px;outline:none}
+input:focus,select:focus{border-color:var(--blue);box-shadow:0 0 0 2px rgba(59,158,255,.18)}
+.btn{width:100%;padding:14px;margin-top:22px;background:linear-gradient(90deg,#2563eb,#3b9eff);color:#ffffff;font-weight:700;border:0;border-radius:10px;font-size:15px;cursor:pointer;letter-spacing:.5px}
 .btn:hover{filter:brightness(1.08)}
-.preview{margin-top:22px;padding:16px;border:1px dashed #2a4a2e;border-radius:12px;background:rgba(126,245,66,.04)}
-.preview .fmt{color:var(--green);font-weight:700;font-size:18px;letter-spacing:1px;margin:6px 0}
+.preview{margin-top:22px;padding:16px;border:1px dashed #24476e;border-radius:12px;background:rgba(59,158,255,.06)}
+.preview .fmt{color:var(--blue2);font-weight:700;font-size:18px;letter-spacing:1px;margin:6px 0}
 .preview small{color:var(--muted)}
-.msg{padding:12px;border-radius:10px;background:rgba(126,245,66,.12);border:1px solid #2e5a2e;margin-bottom:16px;color:#b8ff8a;font-size:14px}
+.msg{padding:12px;border-radius:10px;background:rgba(59,158,255,.12);border:1px solid #24476e;margin-bottom:16px;color:#bfe0ff;font-size:14px}
 .msg.err{background:rgba(255,92,92,.12);border-color:#5a2e2e;color:#ffb3b3}
 table{width:100%;border-collapse:collapse;margin-top:18px;font-size:13px}
-th,td{padding:10px;border-bottom:1px solid #1b272d;text-align:left}
+th,td{padding:10px;border-bottom:1px solid #162232;text-align:left}
 th{color:var(--muted);font-size:11px;letter-spacing:1px;text-transform:uppercase}
 .badge{padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700}
-.badge.ok{background:rgba(126,245,66,.15);color:var(--green)}
+.badge.ok{background:rgba(59,158,255,.18);color:#7cc4ff}
 .badge.bad{background:rgba(255,92,92,.15);color:var(--red)}
 .badge.warn{background:rgba(255,180,50,.15);color:#ffb432}
-.actions button{padding:6px 10px;border-radius:6px;border:0;font-size:12px;cursor:pointer;margin:2px;background:#1c2a32;color:#d7e6ec}
+.actions button{padding:6px 10px;border-radius:6px;border:0;font-size:12px;cursor:pointer;margin:2px;background:#16263a;color:#dbe9f7}
 .actions button.red{background:#3a1d1d;color:#ff8a8a}
 .actions button.orange{background:#3a2c14;color:#ffbf66}
-.icon{width:42px;height:42px;border-radius:12px;background:rgba(126,245,66,.1);border:1px solid #264d2a;display:flex;align-items:center;justify-content:center;color:var(--green);font-size:20px;margin-bottom:14px}
+.icon{width:42px;height:42px;border-radius:12px;background:rgba(59,158,255,.12);border:1px solid #24476e;display:flex;align-items:center;justify-content:center;color:var(--blue2);font-size:20px;margin-bottom:14px}
 `;
 
 async function handleAdmin(req, res, query) {
@@ -166,7 +165,7 @@ async function handleAdmin(req, res, query) {
   const action = body.action || query.action || '';
   const keyParam = String(body.key || query.key || '').trim().toUpperCase();
 
-  // ---------- Login screen ----------
+  // Login screen
   if (pass !== ADMIN_PASS) {
     const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YAAYA Admin</title><style>${BASE_CSS}</style></head>
     <body><div class="card">
@@ -182,7 +181,6 @@ async function handleAdmin(req, res, query) {
     return sendHtml(res, 200, html);
   }
 
-  // ---------- Actions ----------
   let msg = '';
   let msgErr = false;
   const now = Math.floor(Date.now() / 1000);
@@ -231,6 +229,10 @@ async function handleAdmin(req, res, query) {
   } else if (action === 'delete' && keyParam) {
     await kvDel('key:' + keyParam);
     msg = `Deleted: ${keyParam}`;
+  } else if (action === 'setdevices' && keyParam) {
+    const rec = await kvGet('key:' + keyParam);
+    const md = Math.max(1, parseInt(body.max_devices || query.max_devices || '1', 10));
+    if (rec) { rec.max_devices = md; await kvSet('key:' + keyParam, rec); msg = `Max devices set to ${md} for ${keyParam}`; }
   }
 
   const keys = await kvListKeys();
@@ -247,7 +249,7 @@ async function handleAdmin(req, res, query) {
       : '<span class="badge ok">ACTIVE</span>');
     const devBadge = `<span class="badge ${hwids.length >= maxD ? 'warn' : 'ok'}">${hwids.length}/${maxD}</span>`;
     rows.push(`<tr>
-      <td><b>${k}</b>${r.note ? `<br><small style="color:#6b7c85">${r.note}</small>` : ''}</td>
+      <td><b>${k}</b>${r.note ? `<br><small style="color:#7b8ea3">${r.note}</small>` : ''}</td>
       <td>${r.game || 'PUBG'}</td>
       <td>${devBadge}</td>
       <td>${exp}</td>
@@ -283,7 +285,7 @@ async function handleAdmin(req, res, query) {
         </select>
 
         <label>Max Devices</label>
-        <input type="number" name="max_devices" value="1" min="1" max="99">
+        <input type="number" name="max_devices" value="10" min="1" max="99">
 
         <label>Validity Duration</label>
         <select name="days">
