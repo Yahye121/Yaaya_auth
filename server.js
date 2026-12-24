@@ -165,7 +165,6 @@ async function handleAdmin(req, res, query) {
   const action = body.action || query.action || '';
   const keyParam = String(body.key || query.key || '').trim().toUpperCase();
 
-  // Login screen
   if (pass !== ADMIN_PASS) {
     const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YAAYA Admin</title><style>${BASE_CSS}</style></head>
     <body><div class="card">
@@ -186,16 +185,17 @@ async function handleAdmin(req, res, query) {
   const now = Math.floor(Date.now() / 1000);
 
   if (action === 'add') {
-  const game = String(body.game || query.game || 'PUBG').trim() || 'PUBG';
-  const maxDevices = Math.max(1, parseInt(body.max_devices || query.max_devices || '1', 10));
-  const days = Math.max(1, parseInt(body.days || query.days || '10', 10));
-  const note = String(body.note || query.note || '').trim().slice(0, 120);
+    const game = String(body.game || query.game || 'PUBG').trim() || 'PUBG';
+    const maxDevices = Math.max(1, parseInt(body.max_devices || query.max_devices || '1', 10));
+    const days = Math.max(1, parseInt(body.days || query.days || '10', 10));
+    const note = String(body.note || query.note || '').trim().slice(0, 120);
+    const prefix = String(body.prefix || query.prefix || 'YAAYA').trim().toUpperCase();
 
-  let newKey = String(body.key_value || query.key_value || '').trim().toUpperCase();
+    let newKey = String(body.key_value || query.key_value || '').trim().toUpperCase();
     if (!newKey) {
       const parts = [];
       for (let i = 0; i < 4; i++) parts.push(crypto.randomBytes(2).toString('hex').toUpperCase());
-      newKey = 'YAAYA-' + parts.join('-');
+      newKey = prefix + '-' + parts.join('-');
     }
 
     const exists = await kvGet('key:' + newKey);
@@ -229,6 +229,10 @@ async function handleAdmin(req, res, query) {
   } else if (action === 'delete' && keyParam) {
     await kvDel('key:' + keyParam);
     msg = `Deleted: ${keyParam}`;
+  } else if (action === 'updatedays' && keyParam) {
+    const rec = await kvGet('key:' + keyParam);
+    const d = Math.max(1, parseInt(body.days || query.days || '10', 10));
+    if (rec) { rec.expire_at = now + d * 86400; await kvSet('key:' + keyParam, rec); msg = `Days set to ${d} for ${keyParam}`; }
   } else if (action === 'setdevices' && keyParam) {
     const rec = await kvGet('key:' + keyParam);
     const md = Math.max(1, parseInt(body.max_devices || query.max_devices || '1', 10));
@@ -285,28 +289,24 @@ async function handleAdmin(req, res, query) {
         </select>
 
         <label>Max Devices</label>
-        <input type="number" name="max_devices" value="10" min="1" max="99">
+        <input type="number" name="max_devices" value="10" min="1" max="999">
 
-        <label>Validity Duration</label>
-        <select name="days">
-          <option value="1">1 day</option>
-          <option value="3">3 days</option>
-          <option value="7">7 days</option>
-          <option value="10" selected>10 days</option>
-          <option value="30">30 days</option>
-          <option value="90">90 days</option>
-        </select>
+        <label>Validity Duration (Days)</label>
+        <input type="number" name="days" value="10" min="1" max="3650" placeholder="e.g. 10, 30, 365">
 
-        <label>Key Value <small style="color:#3c4f58">OPTIONAL</small></label>
-        <input type="text" name="key_value" placeholder="Leave blank to auto-generate" style="text-transform:uppercase">
+        <label>Key Prefix <small style="color:#3c4f58">OPTIONAL</small></label>
+        <input type="text" name="prefix" value="YAAYA" placeholder="e.g. YAAYA, LOZANO, VIP" style="text-transform:uppercase">
+
+        <label>Custom Key Value <small style="color:#3c4f58">OPTIONAL</small></label>
+        <input type="text" name="key_value" placeholder="Leave blank to auto-generate with prefix" style="text-transform:uppercase">
 
         <label>Internal Note</label>
         <input type="text" name="note" placeholder="Optional note for this license">
 
         <div class="preview">
           <small>PREVIEW / KEY FORMAT</small>
-          <div class="fmt">YAAYA-XXXX-XXXX-XXXX</div>
-          <small>A unique key is generated automatically if the key field is blank.</small>
+          <div class="fmt">PREFIX-XXXX-XXXX-XXXX</div>
+          <small>A unique key is generated automatically using your prefix if the key field is blank.</small>
         </div>
 
         <button class="btn">GENERATE LICENSE KEY</button>
