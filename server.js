@@ -1,10 +1,10 @@
-// server.js - Yaaya Auth Server (Render.com + Upstash Redis REST)
+// server.js - Yaaya Auth Server (Render + Upstash Redis + Dark Green UI)
 const http = require('http');
 const crypto = require('crypto');
 const url = require('url');
 
 const PORT = process.env.PORT || 3000;
-const ADMIN_PASS = process.env.ADMIN_PASS || 'YayaKey@2027#Secure';
+const ADMIN_PASS = process.env.ADMIN_PASS || 'Yaaya2025!';
 const SIGN_SECRET = process.env.SIGN_SECRET || 'YAAYA_OWNERS_834987';
 
 const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/$/, '');
@@ -12,17 +12,12 @@ const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
 
 const mem = new Map();
 
-function md5(str) {
-  return crypto.createHash('md5').update(str).digest('hex');
-}
-function hwidHash(serial) {
-  return crypto.createHash('sha256').update(serial).digest('hex').slice(0, 32);
-}
+function md5(str) { return crypto.createHash('md5').update(str).digest('hex'); }
+function hwidHash(serial) { return crypto.createHash('sha256').update(serial).digest('hex').slice(0, 32); }
 function fmtDate(unix) {
   const d = new Date(unix * 1000);
-  const pad = n => String(n).padStart(2, '0');
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ` +
-         `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
+  const p = n => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
 }
 
 async function upstash(path, method = 'GET', body = null) {
@@ -45,24 +40,15 @@ async function kvGet(key) {
   }
   return mem.get(key) || null;
 }
-
 async function kvSet(key, value) {
   const str = JSON.stringify(value);
-  if (UPSTASH_URL && UPSTASH_TOKEN) {
-    await upstash(`/set/${encodeURIComponent(key)}`, 'POST', str);
-    return;
-  }
+  if (UPSTASH_URL && UPSTASH_TOKEN) { await upstash(`/set/${encodeURIComponent(key)}`, 'POST', str); return; }
   mem.set(key, value);
 }
-
 async function kvDel(key) {
-  if (UPSTASH_URL && UPSTASH_TOKEN) {
-    await upstash(`/del/${encodeURIComponent(key)}`, 'POST');
-    return;
-  }
+  if (UPSTASH_URL && UPSTASH_TOKEN) { await upstash(`/del/${encodeURIComponent(key)}`, 'POST'); return; }
   mem.delete(key);
 }
-
 async function kvListKeys() {
   if (UPSTASH_URL && UPSTASH_TOKEN) {
     const j = await upstash(`/keys/${encodeURIComponent('key:*')}`);
@@ -74,14 +60,13 @@ async function kvListKeys() {
 function parseBody(req) {
   return new Promise((resolve) => {
     let data = '';
-    req.on('data', chunk => (data += chunk));
+    req.on('data', c => (data += c));
     req.on('end', () => {
       let obj = {};
-      try {
-        obj = JSON.parse(data);
-      } catch (_) {
-        const params = new URLSearchParams(data);
-        params.forEach((v, k) => (obj[k] = v));
+      try { obj = JSON.parse(data); }
+      catch {
+        const p = new URLSearchParams(data);
+        p.forEach((v, k) => (obj[k] = v));
       }
       resolve(obj);
     });
@@ -89,18 +74,15 @@ function parseBody(req) {
 }
 
 function sendJson(res, code, obj) {
-  res.writeHead(code, {
-    'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': '*',
-  });
+  res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
   res.end(JSON.stringify(obj));
 }
-
 function sendHtml(res, code, html) {
   res.writeHead(code, { 'Content-Type': 'text/html; charset=utf-8' });
   res.end(html);
 }
 
+// ================= /connect =================
 async function handleConnect(req, res, query) {
   const body = await parseBody(req);
   const game = String(body.game || query.game || 'PUBG').trim();
@@ -120,17 +102,21 @@ async function handleConnect(req, res, query) {
     return sendJson(res, 200, { status: false, reason: 'expired key' });
   }
 
-  const h = hwidHash(serial);
-  if (!rec.hwid) {
-    rec.hwid = h;
-    rec.last_seen = now;
-    await kvSet('key:' + key, rec);
-  } else if (rec.hwid !== h) {
-    return sendJson(res, 200, { status: false, reason: 'max devices' });
-  } else {
-    rec.last_seen = now;
-    await kvSet('key:' + key, rec);
+  // Backward compat: hwid string -> hwids array
+  if (!Array.isArray(rec.hwids)) {
+    rec.hwids = rec.hwid ? [rec.hwid] : [];
   }
+  const maxDevices = Math.max(1, parseInt(rec.max_devices || 1, 10));
+  const h = hwidHash(serial);
+
+  if (!rec.hwids.includes(h)) {
+    if (rec.hwids.length >= maxDevices) {
+      return sendJson(res, 200, { status: false, reason: 'max devices' });
+    }
+    rec.hwids.push(h);
+  }
+  rec.last_seen = now;
+  await kvSet('key:' + key, rec);
 
   const expire_at = rec.expire_at || 0;
   const expired_date = expire_at > 0 ? fmtDate(expire_at) : '2099-12-31 23:59:59';
@@ -142,35 +128,97 @@ async function handleConnect(req, res, query) {
   });
 }
 
+// ================= /admin UI =================
+const BASE_CSS = `
+:root{--bg:#080b0e;--card:#10171c;--border:#1f2d34;--green:#7ef542;--muted:#6b7c85;--white:#eaf3f6;--red:#ff5c5c;}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at top,#0f1a15 0%,#070a0c 60%);color:var(--white);font-family:system-ui,-apple-system,sans-serif;padding:18px}
+.card{max-width:520px;margin:0 auto;background:linear-gradient(180deg,#0f171b,#0b1114);border:1px solid var(--border);border-radius:18px;padding:24px;box-shadow:0 0 40px rgba(126,245,66,.05)}
+.card.wide{max-width:900px}
+h1{margin:0 0 6px;font-size:22px;color:var(--white)}
+.sub{color:var(--muted);font-size:13px;margin-bottom:20px}
+label{display:block;font-size:11px;letter-spacing:1.5px;color:var(--muted);margin:16px 0 8px;text-transform:uppercase}
+input,select{width:100%;padding:14px;background:#0a1013;border:1px solid var(--border);border-radius:10px;color:var(--white);font-size:15px;outline:none}
+input:focus,select:focus{border-color:var(--green);box-shadow:0 0 0 2px rgba(126,245,66,.15)}
+.btn{width:100%;padding:14px;margin-top:22px;background:var(--green);color:#071007;font-weight:700;border:0;border-radius:10px;font-size:15px;cursor:pointer;letter-spacing:.5px}
+.btn:hover{filter:brightness(1.08)}
+.preview{margin-top:22px;padding:16px;border:1px dashed #2a4a2e;border-radius:12px;background:rgba(126,245,66,.04)}
+.preview .fmt{color:var(--green);font-weight:700;font-size:18px;letter-spacing:1px;margin:6px 0}
+.preview small{color:var(--muted)}
+.msg{padding:12px;border-radius:10px;background:rgba(126,245,66,.12);border:1px solid #2e5a2e;margin-bottom:16px;color:#b8ff8a;font-size:14px}
+.msg.err{background:rgba(255,92,92,.12);border-color:#5a2e2e;color:#ffb3b3}
+table{width:100%;border-collapse:collapse;margin-top:18px;font-size:13px}
+th,td{padding:10px;border-bottom:1px solid #1b272d;text-align:left}
+th{color:var(--muted);font-size:11px;letter-spacing:1px;text-transform:uppercase}
+.badge{padding:3px 8px;border-radius:6px;font-size:11px;font-weight:700}
+.badge.ok{background:rgba(126,245,66,.15);color:var(--green)}
+.badge.bad{background:rgba(255,92,92,.15);color:var(--red)}
+.badge.warn{background:rgba(255,180,50,.15);color:#ffb432}
+.actions button{padding:6px 10px;border-radius:6px;border:0;font-size:12px;cursor:pointer;margin:2px;background:#1c2a32;color:#d7e6ec}
+.actions button.red{background:#3a1d1d;color:#ff8a8a}
+.actions button.orange{background:#3a2c14;color:#ffbf66}
+.icon{width:42px;height:42px;border-radius:12px;background:rgba(126,245,66,.1);border:1px solid #264d2a;display:flex;align-items:center;justify-content:center;color:var(--green);font-size:20px;margin-bottom:14px}
+`;
+
 async function handleAdmin(req, res, query) {
   const body = req.method === 'POST' ? await parseBody(req) : {};
   const pass = body.pass || query.pass || '';
   const action = body.action || query.action || '';
   const keyParam = String(body.key || query.key || '').trim().toUpperCase();
 
+  // ---------- Login screen ----------
   if (pass !== ADMIN_PASS) {
-    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Yaaya Admin</title>
-    <style>body{background:#111;color:#eee;font-family:sans-serif;padding:30px}
-    input,button{padding:10px;border-radius:6px;border:0;margin:5px;background:#333;color:#fff}
-    button{background:#4caf50;cursor:pointer}</style></head><body>
-    <h1>★ YAAYA ADMIN LOGIN ★</h1>
-    <form method="get" action="/admin">
-      <input type="password" name="pass" placeholder="Admin password" required>
-      <button>Login</button>
-    </form></body></html>`;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YAAYA Admin</title><style>${BASE_CSS}</style></head>
+    <body><div class="card">
+      <div class="icon">✦</div>
+      <h1>YAAYA License Control</h1>
+      <div class="sub">Fields marked below are saved to your database.</div>
+      <form method="get" action="/admin">
+        <label>Admin Password</label>
+        <input type="password" name="pass" placeholder="Enter admin password" required>
+        <button class="btn">LOGIN</button>
+      </form>
+    </div></body></html>`;
     return sendHtml(res, 200, html);
   }
 
+  // ---------- Actions ----------
   let msg = '';
+  let msgErr = false;
+  const now = Math.floor(Date.now() / 1000);
+
   if (action === 'add') {
-    const days = Math.max(1, parseInt(body.days || query.days || '30', 10));
-    const parts = [];
-    for (let i = 0; i < 4; i++) parts.push(crypto.randomBytes(2).toString('hex').toUpperCase());
-    const newKey = parts.join('-');
-    const now = Math.floor(Date.now() / 1000);
-    const rec = { hwid: '', expire_at: now + days * 86400, created_at: now, last_seen: 0, banned: false };
-    await kvSet('key:' + newKey, rec);
-    msg = `Key created: <b>${newKey}</b> (${days} days)`;
+    const game = String(body.game || 'PUBG').trim() || 'PUBG';
+    const maxDevices = Math.max(1, parseInt(body.max_devices || '1', 10));
+    const days = Math.max(1, parseInt(body.days || '10', 10));
+    const note = String(body.note || '').trim().slice(0, 120);
+
+    let newKey = String(body.key_value || '').trim().toUpperCase();
+    if (!newKey) {
+      const parts = [];
+      for (let i = 0; i < 4; i++) parts.push(crypto.randomBytes(2).toString('hex').toUpperCase());
+      newKey = 'YAAYA-' + parts.join('-');
+    }
+
+    const exists = await kvGet('key:' + newKey);
+    if (exists) {
+      msg = `Key already exists: ${newKey}`;
+      msgErr = true;
+    } else {
+      const rec = {
+        game,
+        hwids: [],
+        hwid: '',
+        max_devices: maxDevices,
+        expire_at: now + days * 86400,
+        created_at: now,
+        last_seen: 0,
+        banned: false,
+        note
+      };
+      await kvSet('key:' + newKey, rec);
+      msg = `Key created: ${newKey} (${days} days, max ${maxDevices} devices)`;
+    }
   } else if (action === 'ban' && keyParam) {
     const rec = await kvGet('key:' + keyParam);
     if (rec) { rec.banned = true; await kvSet('key:' + keyParam, rec); msg = `Banned: ${keyParam}`; }
@@ -179,7 +227,7 @@ async function handleAdmin(req, res, query) {
     if (rec) { rec.banned = false; await kvSet('key:' + keyParam, rec); msg = `Unbanned: ${keyParam}`; }
   } else if (action === 'resethwid' && keyParam) {
     const rec = await kvGet('key:' + keyParam);
-    if (rec) { rec.hwid = ''; await kvSet('key:' + keyParam, rec); msg = `HWID reset: ${keyParam}`; }
+    if (rec) { rec.hwids = []; rec.hwid = ''; await kvSet('key:' + keyParam, rec); msg = `HWID reset: ${keyParam}`; }
   } else if (action === 'delete' && keyParam) {
     await kvDel('key:' + keyParam);
     msg = `Deleted: ${keyParam}`;
@@ -190,42 +238,86 @@ async function handleAdmin(req, res, query) {
   for (const k of keys) {
     const r = await kvGet('key:' + k);
     if (!r) continue;
+    const hwids = Array.isArray(r.hwids) ? r.hwids : (r.hwid ? [r.hwid] : []);
+    const maxD = Math.max(1, parseInt(r.max_devices || 1, 10));
     const exp = r.expire_at ? fmtDate(r.expire_at) : 'never';
-    const st = r.banned ? '<span style="color:#f55">BANNED</span>'
-      : (r.expire_at && Date.now() / 1000 > r.expire_at ? '<span style="color:#f55">EXPIRED</span>'
-      : '<span style="color:#4caf50">ACTIVE</span>');
-    rows.push(`<tr><td><b>${k}</b></td><td>${r.hwid ? r.hwid.slice(0, 10) + '…' : 'unbound'}</td>
-      <td>${exp}</td><td>${st}</td></tr>`);
+    const expired = r.expire_at && now > r.expire_at;
+    const st = r.banned ? '<span class="badge bad">BANNED</span>'
+      : (expired ? '<span class="badge bad">EXPIRED</span>'
+      : '<span class="badge ok">ACTIVE</span>');
+    const devBadge = `<span class="badge ${hwids.length >= maxD ? 'warn' : 'ok'}">${hwids.length}/${maxD}</span>`;
+    rows.push(`<tr>
+      <td><b>${k}</b>${r.note ? `<br><small style="color:#6b7c85">${r.note}</small>` : ''}</td>
+      <td>${r.game || 'PUBG'}</td>
+      <td>${devBadge}</td>
+      <td>${exp}</td>
+      <td>${st}</td>
+      <td class="actions">
+        <form method="get" action="/admin" style="display:inline">
+          <input type="hidden" name="pass" value="${pass}">
+          <input type="hidden" name="key" value="${k}">
+          <button name="action" value="ban" class="red">Ban</button>
+          <button name="action" value="unban">Unban</button>
+          <button name="action" value="resethwid" class="orange">Reset HWID</button>
+          <button name="action" value="delete" class="red">Del</button>
+        </form>
+      </td>
+    </tr>`);
   }
 
-  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Yaaya Admin</title>
-  <style>body{background:#111;color:#eee;font-family:sans-serif;padding:20px}
-  input,button{padding:8px;border-radius:6px;border:0;margin:4px;background:#333;color:#fff}
-  button{background:#4caf50;cursor:pointer}button.red{background:#f55}button.orange{background:#ff9800}
-  table{width:100%;border-collapse:collapse;margin-top:20px;font-size:13px}
-  th,td{padding:8px;border-bottom:1px solid #333;text-align:left}th{background:#222}
-  .box{background:#222;padding:15px;border-radius:8px;margin-bottom:15px}
-  .msg{background:#2a4a2a;padding:10px;border-radius:6px;margin-bottom:15px}</style></head><body>
-  <h1>★ YAAYA RENDER ADMIN ★</h1>
-  ${msg ? `<div class="msg">${msg}</div>` : ''}
-  <div class="box"><h3>Create Key</h3>
-    <form method="get" action="/admin">
-      <input type="hidden" name="pass" value="${pass}">
-      <input type="hidden" name="action" value="add">
-      <input type="number" name="days" value="30" min="1" style="width:90px"> days
-      <button>Create</button>
-    </form></div>
-  <div class="box"><h3>Manage Key</h3>
-    <form method="get" action="/admin">
-      <input type="hidden" name="pass" value="${pass}">
-      <input type="text" name="key" placeholder="KEY-XXXX-XXXX-XXXX" style="width:220px">
-      <button name="action" value="ban" class="red">Ban</button>
-      <button name="action" value="unban">Unban</button>
-      <button name="action" value="resethwid" class="orange">Reset HWID</button>
-      <button name="action" value="delete" class="red">Delete</button>
-    </form></div>
-  <h3>Keys (${rows.length})</h3>
-  <table><tr><th>Key</th><th>HWID</th><th>Expires</th><th>Status</th></tr>${rows.join('')}</table>
+  const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>YAAYA Admin</title><style>${BASE_CSS}</style></head>
+  <body>
+    <div class="card">
+      <div class="icon">✦</div>
+      <h1>License configuration</h1>
+      <div class="sub">Fields marked below are saved to your local database.</div>
+      ${msg ? `<div class="msg ${msgErr ? 'err' : ''}">${msg}</div>` : ''}
+
+      <form method="get" action="/admin">
+        <input type="hidden" name="pass" value="${pass}">
+        <input type="hidden" name="action" value="add">
+
+        <label>Game / Product</label>
+        <select name="game">
+          <option value="PUBG">PUBG Mobile</option>
+        </select>
+
+        <label>Max Devices</label>
+        <input type="number" name="max_devices" value="1" min="1" max="99">
+
+        <label>Validity Duration</label>
+        <select name="days">
+          <option value="1">1 day</option>
+          <option value="3">3 days</option>
+          <option value="7">7 days</option>
+          <option value="10" selected>10 days</option>
+          <option value="30">30 days</option>
+          <option value="90">90 days</option>
+        </select>
+
+        <label>Key Value <small style="color:#3c4f58">OPTIONAL</small></label>
+        <input type="text" name="key_value" placeholder="Leave blank to auto-generate" style="text-transform:uppercase">
+
+        <label>Internal Note</label>
+        <input type="text" name="note" placeholder="Optional note for this license">
+
+        <div class="preview">
+          <small>PREVIEW / KEY FORMAT</small>
+          <div class="fmt">YAAYA-XXXX-XXXX-XXXX</div>
+          <small>A unique key is generated automatically if the key field is blank.</small>
+        </div>
+
+        <button class="btn">GENERATE LICENSE KEY</button>
+      </form>
+    </div>
+
+    <div class="card wide" style="margin-top:20px">
+      <h1>Active Keys (${rows.length})</h1>
+      <table>
+        <tr><th>Key</th><th>Game</th><th>Devices</th><th>Expires</th><th>Status</th><th>Actions</th></tr>
+        ${rows.join('')}
+      </table>
+    </div>
   </body></html>`;
   return sendHtml(res, 200, html);
 }
@@ -234,22 +326,10 @@ const server = http.createServer(async (req, res) => {
   const parsed = url.parse(req.url, true);
   const path = parsed.pathname;
   const query = parsed.query || {};
-
   try {
-    if (path === '/connect' || path === '/api/verify.php') {
-      return await handleConnect(req, res, query);
-    }
-    if (path === '/admin') {
-      return await handleAdmin(req, res, query);
-    }
-    if (path === '/') {
-      return sendJson(res, 200, {
-        ok: true,
-        service: 'Yaaya Auth',
-        upstash: !!(UPSTASH_URL && UPSTASH_TOKEN),
-        endpoints: ['/connect', '/admin'],
-      });
-    }
+    if (path === '/connect' || path === '/api/verify.php') return await handleConnect(req, res, query);
+    if (path === '/admin') return await handleAdmin(req, res, query);
+    if (path === '/') return sendJson(res, 200, { ok: true, service: 'Yaaya Auth', upstash: !!(UPSTASH_URL && UPSTASH_TOKEN), endpoints: ['/connect', '/admin'] });
     return sendJson(res, 404, { ok: false, error: 'not found' });
   } catch (e) {
     return sendJson(res, 500, { ok: false, error: String(e) });
