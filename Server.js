@@ -1,6 +1,4 @@
-// server.js - Yaaya Auth Server (Render.com)
-// Zero external deps; uses Upstash Redis REST if configured, else in-memory Map.
-
+// server.js - Yaaya Auth Server (Render.com + Upstash Redis REST)
 const http = require('http');
 const crypto = require('crypto');
 const url = require('url');
@@ -9,20 +7,17 @@ const PORT = process.env.PORT || 3000;
 const ADMIN_PASS = process.env.ADMIN_PASS || 'YayaKey@2027#Secure';
 const SIGN_SECRET = process.env.SIGN_SECRET || 'YAAYA_OWNERS_834987';
 
-const UPSTASH_URL = process.env.UPSTASH_REDIS_REST_URL || '';
+const UPSTASH_URL = (process.env.UPSTASH_REDIS_REST_URL || '').replace(/\/$/, '');
 const UPSTASH_TOKEN = process.env.UPSTASH_REDIS_REST_TOKEN || '';
 
-// Fallback in-memory store
 const mem = new Map();
 
 function md5(str) {
   return crypto.createHash('md5').update(str).digest('hex');
 }
-
 function hwidHash(serial) {
   return crypto.createHash('sha256').update(serial).digest('hex').slice(0, 32);
 }
-
 function fmtDate(unix) {
   const d = new Date(unix * 1000);
   const pad = n => String(n).padStart(2, '0');
@@ -30,14 +25,23 @@ function fmtDate(unix) {
          `${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`;
 }
 
-// ---------- Storage abstraction ----------
+async function upstash(path, method = 'GET', body = null) {
+  const res = await fetch(`${UPSTASH_URL}${path}`, {
+    method,
+    headers: {
+      Authorization: `Bearer ${UPSTASH_TOKEN}`,
+      ...(body !== null ? { 'Content-Type': 'text/plain' } : {}),
+    },
+    body: body !== null ? body : undefined,
+  });
+  return res.json();
+}
+
 async function kvGet(key) {
   if (UPSTASH_URL && UPSTASH_TOKEN) {
-    const res = await fetch(`${UPSTASH_URL}/get/${encodeURIComponent(key)}`, {
-      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-    });
-    const j = await res.json();
-    return j.result ? JSON.parse(j.result) : null;
+    const j = await upstash(`/get/${encodeURIComponent(key)}`);
+    if (j.result === null || j.result === undefined) return null;
+    try { return JSON.parse(j.result); } catch { return null; }
   }
   return mem.get(key) || null;
 }
@@ -45,11 +49,7 @@ async function kvGet(key) {
 async function kvSet(key, value) {
   const str = JSON.stringify(value);
   if (UPSTASH_URL && UPSTASH_TOKEN) {
-    await fetch(`${UPSTASH_URL}/set/${encodeURIComponent(key)}`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-      body: str,
-    });
+    await upstash(`/set/${encodeURIComponent(key)}`, 'POST', str);
     return;
   }
   mem.set(key, value);
@@ -57,10 +57,7 @@ async function kvSet(key, value) {
 
 async function kvDel(key) {
   if (UPSTASH_URL && UPSTASH_TOKEN) {
-    await fetch(`${UPSTASH_URL}/del/${encodeURIComponent(key)}`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-    });
+    await upstash(`/del/${encodeURIComponent(key)}`, 'POST');
     return;
   }
   mem.delete(key);
@@ -68,16 +65,12 @@ async function kvDel(key) {
 
 async function kvListKeys() {
   if (UPSTASH_URL && UPSTASH_TOKEN) {
-    const res = await fetch(`${UPSTASH_URL}/keys/key:*`, {
-      headers: { Authorization: `Bearer ${UPSTASH_TOKEN}` },
-    });
-    const j = await res.json();
+    const j = await upstash(`/keys/${encodeURIComponent('key:*')}`);
     return (j.result || []).map(k => k.replace(/^key:/, ''));
   }
   return Array.from(mem.keys()).map(k => k.replace(/^key:/, ''));
 }
 
-// ---------- Helpers ----------
 function parseBody(req) {
   return new Promise((resolve) => {
     let data = '';
@@ -96,7 +89,10 @@ function parseBody(req) {
 }
 
 function sendJson(res, code, obj) {
-  res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' });
+  res.writeHead(code, {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+  });
   res.end(JSON.stringify(obj));
 }
 
@@ -105,7 +101,6 @@ function sendHtml(res, code, html) {
   res.end(html);
 }
 
-// ---------- /connect (Lua endpoint) ----------
 async function handleConnect(req, res, query) {
   const body = await parseBody(req);
   const game = String(body.game || query.game || 'PUBG').trim();
@@ -147,7 +142,6 @@ async function handleConnect(req, res, query) {
   });
 }
 
-// ---------- /admin ----------
 async function handleAdmin(req, res, query) {
   const body = req.method === 'POST' ? await parseBody(req) : {};
   const pass = body.pass || query.pass || '';
@@ -236,7 +230,6 @@ async function handleAdmin(req, res, query) {
   return sendHtml(res, 200, html);
 }
 
-// ---------- HTTP Server ----------
 const server = http.createServer(async (req, res) => {
   const parsed = url.parse(req.url, true);
   const path = parsed.pathname;
@@ -250,7 +243,12 @@ const server = http.createServer(async (req, res) => {
       return await handleAdmin(req, res, query);
     }
     if (path === '/') {
-      return sendJson(res, 200, { ok: true, service: 'Yaaya Auth', endpoints: ['/connect', '/admin'] });
+      return sendJson(res, 200, {
+        ok: true,
+        service: 'Yaaya Auth',
+        upstash: !!(UPSTASH_URL && UPSTASH_TOKEN),
+        endpoints: ['/connect', '/admin'],
+      });
     }
     return sendJson(res, 404, { ok: false, error: 'not found' });
   } catch (e) {
