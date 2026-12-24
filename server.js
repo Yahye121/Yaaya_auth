@@ -186,12 +186,12 @@ async function handleAdmin(req, res, query) {
   const now = Math.floor(Date.now() / 1000);
 
   if (action === 'add') {
-    const game = String(body.game || 'PUBG').trim() || 'PUBG';
-    const maxDevices = Math.max(1, parseInt(body.max_devices || '1', 10));
-    const days = Math.max(1, parseInt(body.days || '10', 10));
-    const note = String(body.note || '').trim().slice(0, 120);
+  const game = String(body.game || query.game || 'PUBG').trim() || 'PUBG';
+  const maxDevices = Math.max(1, parseInt(body.max_devices || query.max_devices || '1', 10));
+  const days = Math.max(1, parseInt(body.days || query.days || '10', 10));
+  const note = String(body.note || query.note || '').trim().slice(0, 120);
 
-    let newKey = String(body.key_value || '').trim().toUpperCase();
+  let newKey = String(body.key_value || query.key_value || '').trim().toUpperCase();
     if (!newKey) {
       const parts = [];
       for (let i = 0; i < 4; i++) parts.push(crypto.randomBytes(2).toString('hex').toUpperCase());
